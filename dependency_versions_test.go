@@ -11,19 +11,21 @@ import (
 
 func TestSecurityDependencyVersions(t *testing.T) {
 	required := map[string]string{
+		"github.com/GoCodeAlone/workflow":                                 "v0.100.1",
 		"github.com/GoCodeAlone/workflow-plugin-authz":                    "v0.6.0",
 		"github.com/moby/moby/api":                                        "v1.55.0",
 		"github.com/moby/moby/client":                                     "v0.5.0",
 		"github.com/ollama/ollama":                                        "v0.32.4",
 		"github.com/firebase/genkit/go":                                   "v1.15.0",
 		"github.com/go-jose/go-jose/v4":                                   "v4.1.6",
-		"github.com/klauspost/compress":                                   "v1.20.2",
+		"github.com/klauspost/compress":                                   "v1.21.0",
 		"go.opentelemetry.io/otel":                                        "v1.48.0",
 		"go.opentelemetry.io/otel/metric":                                 "v1.48.0",
 		"go.opentelemetry.io/otel/sdk":                                    "v1.48.0",
 		"go.opentelemetry.io/otel/trace":                                  "v1.48.0",
 		"go.opentelemetry.io/otel/exporters/otlp/otlptrace":               "v1.48.0",
 		"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp": "v1.48.0",
+		"go.yaml.in/yaml/v4":                                              "v4.0.0",
 		"golang.org/x/text":                                               "v0.44.0",
 		"google.golang.org/grpc":                                          "v1.85.0",
 	}
