@@ -221,11 +221,15 @@ func TestProviderImplementsInterface(t *testing.T) {
 }
 
 func TestNewOllamaProvider_GemmaToolSupport(t *testing.T) {
-	// gemma4 is NOT in the Genkit Ollama plugin's static toolSupportedModels list,
-	// but the GoCodeAlone fork dynamically detects capabilities via /api/show.
-	// This test uses a mock Ollama server that reports gemma4 as tool-capable.
+	// gemma4 is NOT in the Genkit Ollama plugin's static toolSupportedModels list.
+	// Its advertised capabilities are discovered through upstream's installed
+	// model list and /api/show. The mock reports gemma4 as tool-capable.
 	mockOllama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/tags":
+			json.NewEncoder(w).Encode(map[string]any{"models": []map[string]string{{
+				"name": "gemma4:e2b", "model": "gemma4:e2b", "digest": "fixture",
+			}}})
 		case "/api/show":
 			json.NewEncoder(w).Encode(map[string]any{
 				"capabilities": []string{"completion", "tools", "thinking"},

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"go/version"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/mod/modfile"
 	"gopkg.in/yaml.v3"
 )
 
@@ -33,30 +35,30 @@ type actionGoReleaserConfig struct {
 }
 
 func TestWorkflowActionContracts(t *testing.T) {
+	mod, err := modfile.Parse("go.mod", readRepositoryFile(t, "go.mod"), nil)
+	if err != nil {
+		t.Fatalf("parse go.mod: %v", err)
+	}
+	if mod.Go == nil || !version.IsValid("go"+mod.Go.Version) {
+		t.Fatal("go.mod must declare a valid Go version floor")
+	}
+	if mod.Toolchain != nil && (!version.IsValid(mod.Toolchain.Name) || version.Compare(mod.Toolchain.Name, "go"+mod.Go.Version) < 0) {
+		t.Errorf("go.mod toolchain %q must be at least the Go floor %s", mod.Toolchain.Name, mod.Go.Version)
+	}
+
 	ciRaw, ci := loadActionWorkflow(t, ".github", "workflows", "ci.yml")
-	for _, test := range []struct {
-		job           string
-		goVersionKey  string
-		goVersionWant string
-	}{
-		{job: "test", goVersionKey: "go-version", goVersionWant: "1.26"},
-		{job: "validate-contracts", goVersionKey: "go-version-file", goVersionWant: "go.mod"},
-	} {
-		job := requireActionWorkflowJob(t, ci, test.job)
+	for _, name := range []string{"test", "windows-test", "validate-contracts"} {
+		job := requireActionWorkflowJob(t, ci, name)
 		requireActionWorkflowVersion(t, job, "actions/checkout", "v7")
 		setup := requireActionWorkflowVersion(t, job, "actions/setup-go", "v7")
-		if got := setup.With[test.goVersionKey]; got != test.goVersionWant {
-			t.Errorf("CI job %q setup-go %s = %q, want %q", test.job, test.goVersionKey, got, test.goVersionWant)
-		}
+		requireModuleGoVersionFile(t, "CI job "+name, setup)
 	}
 
 	releaseRaw, release := loadActionWorkflow(t, ".github", "workflows", "release.yml")
 	releaseJob := requireActionWorkflowJob(t, release, "release")
 	requireActionWorkflowVersion(t, releaseJob, "actions/checkout", "v7")
 	setup := requireActionWorkflowVersion(t, releaseJob, "actions/setup-go", "v7")
-	if got := setup.With["go-version"]; got != "1.26" {
-		t.Errorf("release setup-go go-version = %q, want 1.26", got)
-	}
+	requireModuleGoVersionFile(t, "release", setup)
 	requireActionWorkflowVersion(t, releaseJob, "goreleaser/goreleaser-action", "v7")
 
 	publishJob := requireActionWorkflowJob(t, release, "publish-release")
@@ -99,6 +101,16 @@ func TestWorkflowActionContracts(t *testing.T) {
 		if !slices.Contains(build.Goarch, goarch) {
 			t.Errorf(".goreleaser.yml missing GOARCH %q", goarch)
 		}
+	}
+}
+
+func requireModuleGoVersionFile(t *testing.T, name string, setup actionWorkflowStep) {
+	t.Helper()
+	if got := setup.With["go-version-file"]; got != "go.mod" {
+		t.Errorf("%s setup-go go-version-file = %q, want go.mod", name, got)
+	}
+	if fixed, ok := setup.With["go-version"]; ok {
+		t.Errorf("%s setup-go must not override go.mod with go-version = %q", name, fixed)
 	}
 }
 

@@ -3,6 +3,7 @@ package genkit
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"sync"
@@ -125,6 +126,19 @@ func NewGoogleAIProvider(ctx context.Context, apiKey, model string, maxTokens in
 	}, nil
 }
 
+// anonymousOllamaTransport preserves the adapter's explicit unauthenticated
+// contract even when upstream reads an ambient OLLAMA_API_KEY. Strip only
+// Authorization on a private request clone, including redirected requests.
+type anonymousOllamaTransport struct {
+	base http.RoundTripper
+}
+
+func (t anonymousOllamaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	out := req.Clone(req.Context())
+	out.Header.Del("Authorization")
+	return t.base.RoundTrip(out)
+}
+
 // NewOllamaProvider creates a provider backed by Genkit's Ollama plugin.
 // contextWindow, when > 0, sets the Ollama num_ctx (KV cache size) and is
 // also reported via ContextWindow() so the executor can tune compaction.
@@ -135,12 +149,24 @@ func NewOllamaProvider(ctx context.Context, model, serverAddress string, maxToke
 	if model == "" {
 		model = defaultOllamaModel
 	}
-	p := &ollamaPlugin.Ollama{ServerAddress: serverAddress, Timeout: 300} // 5 min — model loading can be slow
+	p := &ollamaPlugin.Ollama{
+		ServerAddress: serverAddress,
+		Timeout:       300, // 5 min — model loading can be slow.
+		HTTPClient:    &http.Client{Transport: anonymousOllamaTransport{base: http.DefaultTransport}},
+	}
 	g := initGenkitWithPlugin(ctx, gk.WithPlugins(p))
 
-	// The Genkit Ollama plugin (GoCodeAlone fork) dynamically queries
-	// /api/show for model capabilities, so all models with tool support
-	// (including gemma4) are detected automatically. No hardcoded override needed.
+	// Upstream Ollama discovery caches capabilities from installed models.
+	// Bound metadata I/O separately from the model generation timeout, and
+	// explicitly register the selected chat model so missing metadata uses
+	// the upstream static fallback rather than unrestricted dynamic claims.
+	discoveryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	_ = p.ListActions(discoveryCtx)
+	cancel()
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("ollama: discover model capabilities: %w", err)
+	}
+	p.DefineModel(g, ollamaPlugin.ModelDefinition{Name: model, Type: "chat"}, nil)
 
 	// Build Ollama-native config. Disable thinking by default — it adds
 	// latency and leaks reasoning as text in complex multi-tool prompts.
